@@ -1,102 +1,128 @@
-/*
- * Venturi-Meter Automation - ESP32 flow rate display
- *
- * Counts pulses from a YF-S403 hall-effect flow sensor and shows the
- * flow rate (L/min) on a Nokia 5110 (PCD8544) LCD. Also prints flow rate
- * and cumulative volume to the Serial Monitor (115200 baud).
- *
- * Libraries: Adafruit GFX Library, Adafruit PCD8544 Nokia 5110 LCD
- */
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_PCD8544.h>
 
-#define SENSOR 27                  // flow sensor signal pin
+#define SENSOR  27
 
-// Pulses per second per (L/min); adjust for your sensor / calibration
+long currentMillis = 0;
+long previousMillis = 0;
+int interval = 1000;
+boolean ledState = LOW;
 float calibrationFactor = 4.5;
-
-const int interval = 1000;         // measurement window (ms)
-unsigned long previousMillis = 0;
-
-volatile byte pulseCount = 0;
+volatile byte pulseCount;
 byte pulse1Sec = 0;
-float flowRate = 0.0;              // L/min
-unsigned int flowMilliLitres = 0;
-unsigned long totalMilliLitres = 0;
+float flowRate;
+unsigned int flowMilliLitres;
+unsigned long totalMilliLitres;
 
-// Adafruit_PCD8544(CLK, DIN, D/C, CE, RST)
+/* Declare LCD object for SPI
+ Adafruit_PCD8544(CLK,DIN,D/C,CE,RST); */
 Adafruit_PCD8544 display = Adafruit_PCD8544(18, 23, 4, 15, 2);
-int contrastValue = 60;            // default LCD contrast
+int contrastValue = 60; // Default Contrast Value
+const int adcPin = 34;
+int adcValue = 0;
+static int sujal=0;
 
-// Horizontal offset for the "Flowrate" label (scrolls 0..33 to limit burn-in)
-int labelOffset = 0;
-
-void IRAM_ATTR pulseCounter() {
+void IRAM_ATTR pulseCounter()
+{
   pulseCount++;
 }
 
-void setup() {
+void setup()
+{
   Serial.begin(115200);
   pinMode(SENSOR, INPUT_PULLUP);
-
+  /* Initialize the Display*/
   display.begin();
-  display.setContrast(contrastValue);
+
+  pulseCount = 0;
+  flowRate = 0.0;
+  flowMilliLitres = 0;
+  totalMilliLitres = 0;
+  previousMillis = 0;
 
   attachInterrupt(digitalPinToInterrupt(SENSOR), pulseCounter, FALLING);
+
+    /* Change the contrast using the following API*/
+  display.setContrast(contrastValue);
+
   displayText();
-  delay(100);
+  delay(100);  
 }
 
-void loop() {
-  unsigned long currentMillis = millis();
-
-  if (currentMillis - previousMillis > interval) {
+void loop()
+{
+  currentMillis = millis();
+  if (currentMillis - previousMillis > interval)
+   {
+   
     pulse1Sec = pulseCount;
     pulseCount = 0;
 
-    // The loop may not run in exactly 1 s, so scale by the real elapsed time,
-    // then apply the calibration factor to get litres/minute.
+    // Because this loop may not complete in exactly 1 second intervals we calculate
+    // the number of milliseconds that have passed since the last execution and use
+    // that to scale the output. We also apply the calibrationFactor to scale the output
+    // based on the number of pulses per second per units of measure (litres/minute in
+    // this case) coming from the sensor.
     flowRate = ((1000.0 / (millis() - previousMillis)) * pulse1Sec) / calibrationFactor;
     previousMillis = millis();
 
-    // L/min -> mL passed during this ~1 s interval; add to running total
+    // Divide the flow rate in litres/minute by 60 to determine how many litres have
+    // passed through the sensor in this 1 second interval, then multiply by 1000 to
+    // convert to millilitres.
     flowMilliLitres = (flowRate / 60) * 1000;
-    totalMilliLitres += flowMilliLitres;
 
+    // Add the millilitres passed in this second to the cumulative total
+    totalMilliLitres += flowMilliLitres;
+   
+    // Print the flow rate for this second in litres / minute
     Serial.print("Flow rate: ");
-    Serial.print(int(flowRate));
+    Serial.print(int(flowRate));  // Print the integer part of the variable
     Serial.print("L/min");
-    Serial.print("\t");
+    Serial.print("\t");       // Print tab space
+
+    // Print the cumulative total of litres flowed since starting
     Serial.print("Output Liquid Quantity: ");
     Serial.print(totalMilliLitres);
     Serial.print("mL / ");
     Serial.print(totalMilliLitres / 1000);
     Serial.println("L");
 
-    display.setContrast(contrastValue);
+    setContrast();
     displayText();
   }
 }
 
-void displayText() {
+
+void setContrast()
+{
+  display.setContrast(contrastValue);
+
+}
+
+
+void displayText()
+{
+  /* Clear the buffer */
   display.clearDisplay();
-  display.setTextColor(BLACK);
-
-  display.setTextSize(1);
-  display.setCursor(labelOffset, 1);
-  display.println("Flowrate");
-
-  display.setTextSize(3);
-  display.setCursor(22, 20);
-  display.print(int(flowRate));
-
-  display.setTextSize(1);
-  display.setCursor(54, 40);
-  display.print("L/min");
-
   display.display();
 
-  labelOffset++;
-  if (labelOffset == 34) labelOffset = 0;
+  display.setTextColor(BLACK);
+  display.setCursor(sujal,1);
+  display.setTextSize(1);
+  display.println("Flowrate");
+
+
+  display.setTextSize(3);
+  display.setCursor(22,20);
+  display.print(int(flowRate));
+  display.setCursor(54,40);
+  display.setTextSize(1);
+  display.print("L/min");
+  display.display();
+  sujal++;
+  if(sujal==34)
+  {
+    sujal=0;
+  }
 }
